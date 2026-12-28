@@ -1,0 +1,65 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict')
+require('fs').mkdirSync('.testupgrade',{recursive:true})
+;(async()=>{
+ const browser=await chromium.launch({channel:'msedge',headless:true,args:['--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']})
+ const page=await browser.newPage({viewport:{width:1440,height:900}})
+ const errs=[]
+ page.on('pageerror',e=>{errs.push(e.message);console.error(e)})
+ page.on('console',e=>{if(e.type()==='error'){errs.push(e.text());console.log(e.text())}})
+ page.on('dialog',d=>d.accept())
+ page.setDefaultTimeout(30000)
+ const idle=()=>page.waitForSelector('body:not(.busy)')
+ const shot=async k=>{await page.waitForTimeout(450);await page.screenshot({path:'.testupgrade/'+k+'.png'})}
+ const act=async a=>{await page.locator('[data-act="'+a+'"]').first().click();await idle()}
+ const upload=async(a,f)=>{let pending=page.waitForEvent('filechooser');await act(a);await (await pending).setFiles(f);await page.waitForTimeout(250);await idle()}
+ const draw=async(a,b,c,d)=>{
+   let r=await page.locator('#screen').boundingBox()
+   await page.mouse.move(r.x+r.width*a,r.y+r.height*b);await page.mouse.down()
+   if(c)await page.mouse.move(r.x+r.width*c,r.y+r.height*d,{steps:4})
+   await page.mouse.up();await page.waitForTimeout(90);await idle()
+ }
+ try{
+  await page.goto('http://127.0.0.1:8781/')
+  if(process.argv[2])await upload('new',process.argv[2]);else await act('sample')
+  await page.waitForSelector('#screen')
+  await act('tab:cut');await page.waitForSelector('#screen')
+  await act('smart')
+  if(process.argv[2]){
+   await act('compare');await page.locator('#ghost').uncheck();await shot('local-comparison')
+   await act('mode:排除点');await draw(.195,.59)
+   await act('mode:保留点');await draw(.52,.59)
+   await shot('interactive')
+   assert((await page.locator('.maskchoices button').count())>0)
+  }
+  await act('mode:补细线');await draw(.54,.08);await draw(.54,.14);await act('finishPath');await act('undo')
+  await act('saveMask');await page.selectOption('#productType','路引');await idle()
+  await act('confirm')
+  await act('tab:scene');await page.waitForSelector('#screen')
+  await act('gallery');assert.equal(await page.locator('.gallery button').count(),12);await act('close')
+  await page.selectOption('#pairs','3');await act('proof');await page.waitForSelector('.proofImage')
+  assert.match(await page.locator('dialog').innerText(),/6 件产品/);await shot('pairs');await act('close')
+  await act('photo');await shot('capture');await upload('room','tests/space.png')
+  await page.waitForSelector('#screen')
+  assert.equal(await page.inputValue('#ratio'),'原幅')
+  await act('analyze');await shot('analysis')
+  await act('replaceHere');await page.waitForSelector('#screen')
+  await act('mode:智能选旧灯');await draw(.25,.03,.76,.53)
+  await shot('selectold');await act('proof')
+  await page.waitForSelector('.proofImage')
+  assert.match(await page.locator('dialog').innerText(),/保护区变化 0 像素/)
+  await act('close');await act('compose');await page.waitForSelector('#job',{state:'detached'});await page.waitForTimeout(500)
+  assert.match(await page.locator('#params').innerText(),/保护区差异 0/)
+  await page.reload();await page.waitForSelector('#screen')
+  await act('photo');assert.equal(await page.locator('.roomHistory img').count(),1)
+  await act('close')
+  await act('tab:video');await act('filmstrip');assert.equal(await page.locator('dialog .proofImage').count(),6);await act('close')
+  await act('tab:shop');await act('pagesPreview');assert((await page.locator('dialog .proofImage').count())>=1);await act('close')
+  await act('tab:home');await act('photo');await act('shootRoom')
+  await page.waitForFunction(()=>document.querySelector('#live')?.videoWidth>0)
+  await act('snapshot');await page.waitForSelector('#screen');assert.equal(await page.inputValue('#ratio'),'原幅')
+  await act('photo');assert.equal(await page.locator('.roomHistory img').count(),2)
+  await act('close')
+  assert.deepEqual(errs,[]);console.log('PASS precise masks / points / composition / aisle / real photo / old lamp / proof / restore photo')
+ }catch(e){console.error(e,await page.locator('#toast').innerText());await shot('error');process.exitCode=1}
+ finally{await browser.close()}
+})()
